@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<title>Дэшборд QazCloud</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#f3f4f6; --card:#ffffff; --text:#111827; --sub:#6b7280; --line:#e5e7eb;
+    --shadow:0 6px 18px rgba(2,6,23,.06);
+  }
+  [data-theme="dark"]{
+    --bg:#0b1220; --card:#0f172a; --text:#e5e7eb; --sub:#94a3b8; --line:#1f2937;
+    --shadow:0 6px 18px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);background:var(--bg);transition:background .25s,color .25s}
+
+  .topbar{position:sticky;top:0;z-index:10;background:linear-gradient(180deg,var(--card) 0%,rgba(0,0,0,0) 100%);border-bottom:1px solid var(--line)}
+  .topbar-inner{max-width:1200px;margin:0 auto;padding:14px 16px;display:flex;align-items:center;gap:16px}
+  .brand{display:flex;flex-direction:column;gap:2px}
+  .brand .title{font-weight:800;letter-spacing:.2px}
+  .brand .sub{font-size:12px;color:var(--sub)}
+  .spacer{flex:1}
+  .btn{appearance:none;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;font-weight:700;cursor:pointer;box-shadow:var(--shadow);transition:transform .2s}
+  .btn:hover{transform:translateY(-2px)}
+  .btn-ghost{background:transparent}
+
+  .wrap{max-width:1200px;margin:18px auto 28px;padding:0 16px}
+  .grid{display:grid;gap:16px}
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow);transition:transform .2s}
+  .card:hover{transform:translateY(-2px)}
+  .kpi h4{margin:0 0 6px;font-size:13px;font-weight:700;color:var(--sub)}
+  .kpi .v{font-size:32px;font-weight:800;letter-spacing:.3px}
+  .title{margin:0 0 12px;font-size:18px;font-weight:800}
+  .label{margin:4px 0 8px;font-size:14px;font-weight:700}
+  .row{display:grid;gap:16px}
+  .row-2{grid-template-columns:1fr 1fr}
+  .row-3{grid-template-columns:1.4fr 1fr 1.2fr}
+  .chart-rect{width:100%;height:260px}
+  .chart-tall{width:100%;height:320px}
+  .chart-square{width:100%;aspect-ratio:1/1}
+  .chart-rect > canvas,.chart-tall > canvas,.chart-square > canvas{display:block;width:100% !important;height:100% !important}
+
+  .legend-cols{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;max-height:160px;overflow:auto;padding-right:4px}
+  .legend-item{display:flex;align-items:center;gap:10px;font-size:14px}
+  .legend-dot{width:12px;height:12px;border-radius:3px;flex:0 0 12px}
+
+  .reveal{opacity:0;transform:translateY(10px);transition:opacity .4s ease, transform .4s ease}
+  .reveal.in{opacity:1;transform:none}
+
+  body.pdf-onepage{background:#fff}
+  body.pdf-onepage .topbar{position:static}
+  body.pdf-onepage .wrap{max-width:1100px;margin:0;padding:12px}
+  body.pdf-onepage .grid{gap:12px}
+  body.pdf-onepage .card{padding:14px}
+  body.pdf-onepage .chart-rect{height:220px}
+
+  @media (max-width:1100px){
+    .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .row-3,.row-2{grid-template-columns:1fr}
+    .legend-cols{grid-template-columns:1fr}
+  }
+
+  #busy{position:fixed;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;font-weight:800;backdrop-filter:saturate(1.2) blur(2px);z-index:50;color:#0f172a}
+  #busy.show{display:flex}
+</style>
+</head>
+<body data-theme="light">
+<div id="busy">Готовим PDF…</div>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="title">Дэшборд QazCloud</div>
+      <div class="sub">Обновлено: <span id="asOf">—</span></div>
+    </div>
+    <div class="spacer"></div>
+    <button id="themeBtn" class="btn btn-ghost" title="Тема">🌙 Тема</button>
+    <button id="btnPdf" class="btn">Скачать PDF</button>
+  </div>
+</div>
+
+<div class="wrap" id="dashboardRoot">
+
+  <!-- данные для новых графиков -->
+  <script id="csv-data" type="text/plain">
+section,label,value,extra
+# KPI
+kpi,Всего заявок,642,
+kpi,Средняя доступность,99.3,%
+kpi,Открытые алерты,12,
+
+# 1) Процент работы каналов связи (uptime % по каналам)
+links,Канал A — Интернет (HQ),99.9,%
+links,Канал B — MPLS (DC1),99.1,%
+links,Канал C — VPN (Branch1),98.7,%
+links,Канал D — LTE резерв,97.4,%
+
+# 2) Работа серверов (доступность % по дням: SAP, Документолог, Сайты)
+servers,2025-09-28,99.8,SAP
+servers,2025-09-29,99.7,SAP
+servers,2025-09-30,99.9,SAP
+servers,2025-10-01,99.6,SAP
+servers,2025-10-02,99.9,SAP
+servers,2025-10-03,99.8,SAP
+servers,2025-09-28,99.4,Документолог
+servers,2025-09-29,99.1,Документолог
+servers,2025-09-30,99.6,Документолог
+servers,2025-10-01,99.3,Документолог
+servers,2025-10-02,99.7,Документолог
+servers,2025-10-03,99.5,Документолог
+servers,2025-09-28,99.7,Сайты
+servers,2025-09-29,99.8,Сайты
+servers,2025-09-30,99.9,Сайты
+servers,2025-10-01,99.5,Сайты
+servers,2025-10-02,99.8,Сайты
+servers,2025-10-03,99.7,Сайты
+
+# 3) Заявки Service Desk (по неделям, стек: Новые/Решённые/В бэклоге)
+sd,Неделя 36,210,Новые
+sd,Неделя 36,180,Решённые
+sd,Неделя 36,30,В бэклоге
+sd,Неделя 37,240,Новые
+sd,Неделя 37,220,Решённые
+sd,Неделя 37,35,В бэклоге
+sd,Неделя 38,260,Новые
+sd,Неделя 38,250,Решённые
+sd,Неделя 38,28,В бэклоге
+sd,Неделя 39,270,Новые
+sd,Неделя 39,260,Решённые
+sd,Неделя 39,25,В бэклоге
+
+# 4) Алерты и события (по дням, по серьёзности)
+alerts,2025-09-28,3,Критические
+alerts,2025-09-28,6,Высокие
+alerts,2025-09-28,12,Средние
+alerts,2025-09-28,8,Низкие
+alerts,2025-09-29,2,Критические
+alerts,2025-09-29,5,Высокие
+alerts,2025-09-29,11,Средние
+alerts,2025-09-29,7,Низкие
+alerts,2025-09-30,1,Критические
+alerts,2025-09-30,4,Высокие
+alerts,2025-09-30,10,Средние
+alerts,2025-09-30,6,Низкие
+alerts,2025-10-01,1,Критические
+alerts,2025-10-01,3,Высокие
+alerts,2025-10-01,9,Средние
+alerts,2025-10-01,5,Низкие
+alerts,2025-10-02,0,Критические
+alerts,2025-10-02,2,Высокие
+alerts,2025-10-02,8,Средние
+alerts,2025-10-02,5,Низкие
+alerts,2025-10-03,0,Критические
+alerts,2025-10-03,2,Высокие
+alerts,2025-10-03,7,Средние
+alerts,2025-10-03,4,Низкие
+
+# 5) Утилизация систем (CPU/RAM/Disk по системам)
+util,SAP,58,CPU
+util,SAP,71,RAM
+util,SAP,62,Disk
+util,Документолог,49,CPU
+util,Документолог,64,RAM
+util,Документолог,55,Disk
+util,Сайты,61,CPU
+util,Сайты,53,RAM
+util,Сайты,68,Disk
+  </script>
+
+  <!-- KPI -->
+  <div class="grid cards">
+    <div class="card kpi reveal"><h4>Всего заявок</h4><div class="v" id="kpi-total">—</div></div>
+    <div class="card kpi reveal"><h4>Средняя доступность</h4><div class="v" id="kpi-uptime">—</div></div>
+    <div class="card kpi reveal"><h4>Открытые алерты</h4><div class="v" id="kpi-alerts">—</div></div>
+  </div>
+
+  <!-- Ряд 1: Каналы связи + Работа серверов -->
+  <div class="row row-2" style="margin-top:16px">
+    <div class="card reveal">
+      <h3 class="title">Процент работы каналов связи</h3>
+      <div class="chart-rect"><canvas id="linksChart"></canvas></div>
+    </div>
+    <div class="card reveal">
+      <h3 class="title">Работа серверов (доступность по дням)</h3>
+      <div class="chart-rect"><canvas id="serversChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Ряд 2: Заявки SD + Алерты -->
+  <div class="row row-2" style="margin-top:16px">
+    <div class="card reveal">
+      <h3 class="title">Заявки Service Desk по неделям</h3>
+      <div class="chart-rect"><canvas id="sdChart"></canvas></div>
+    </div>
+    <div class="card reveal">
+      <h3 class="title">Алерты и события по серьёзности</h3>
+      <div class="chart-rect"><canvas id="alertsChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Ряд 3: Утилизация систем -->
+  <div class="row" style="grid-template-columns:1fr; margin-top:16px">
+    <div class="card reveal">
+      <h3 class="title">Утилизация систем (CPU / RAM / Disk)</h3>
+      <div class="chart-tall"><canvas id="utilChart"></canvas></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* Шапка*/
+const asOf = new Date().toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+document.getElementById('asOf').textContent = asOf;
+
+/* объекты */
+function parseCSVBlock(text){
+  const out = { kpi:[], links:[], servers:[], sd:[], alerts:[], util:[] };
+  text.split(/\r?\n/).forEach(line=>{
+    const t = line.trim();
+    if (!t || t.startsWith('#')) return;
+    const parts = t.split(',');
+    const section = parts[0];
+    const label = parts[1];
+    const value = Number(parts[2]);
+    const extra = parts[3] || '';
+    if (out[section]) out[section].push({label, value: isNaN(value)? parts[2] : value, extra});
+  });
+  return out;
+}
+const data = parseCSVBlock(document.getElementById('csv-data').textContent);
+
+
+function animateCount(el, target, suffix=''){
+  const dur = 900, start = performance.now();
+  function step(t){
+    const p = Math.min(1, (t - start)/dur);
+    const val = Math.round(target * p * 10) / 10;
+    el.textContent = (Number.isInteger(target)? Math.round(val): val).toLocaleString('ru-RU') + suffix;
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+const kpiMap = Object.fromEntries(data.kpi.map(x=>[x.label,x]));
+animateCount(document.getElementById('kpi-total'), Number(kpiMap['Всего заявок']?.value||0));
+animateCount(document.getElementById('kpi-uptime'), Number(kpiMap['Средняя доступность']?.value||0), '%');
+animateCount(document.getElementById('kpi-alerts'), Number(kpiMap['Открытые алерты']?.value||0));
+
+const COLORS = ['#2563eb','#3b82f6','#60a5fa','#93c5fd','#1f2937','#9ca3af'];
+const CATCOL = ['#22c55e','#0ea5e9','#6366f1','#a855f7','#ec4899','#ef4444','#f59e0b','#10b981','#3b82f6','#fb923c','#06b6d4','#84cc16','#eab308','#f472b6','#8b5cf6'];
+
+const BarValueLabels = { id:'barValueLabels', afterDatasetsDraw(chart) {
+  const { ctx } = chart; const ds0 = chart.data.datasets[0];
+  ctx.save(); ctx.font='12px Inter, sans-serif'; ctx.fillStyle=getComputedStyle(document.body).getPropertyValue('--text');
+  chart.getSortedVisibleDatasetMetas().forEach(meta=>{
+    meta.data.forEach((bar,i)=>{ const v = meta._dataset.data[i]; if (v!=null) ctx.fillText(String(v), bar.x + 6, bar.y + 4); });
+  });
+  ctx.restore();
+}};
+
+/* работы каналов связи */
+(() => {
+  const items = data.links;
+  const labels = items.map(i=>i.label);
+  const values = items.map(i=>Number(i.value));
+  new Chart(document.getElementById('linksChart'),{
+    type:'bar',
+    data:{ labels, datasets:[{ data: values, backgroundColor:'#22c55e', borderRadius:6, barThickness:18 }]},
+    options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}, tooltip:{callbacks:{label:(c)=> `${c.raw}%`}}},
+      scales:{ x:{beginAtZero:true, max:100, ticks:{callback:(v)=> v+ '%'}, grid:{color:'#eef2f7'}},
+               y:{grid:{display:false}, ticks:{autoSkip:false}} }
+    },
+    plugins:[BarValueLabels]
+  });
+})();
+
+/* 2) Работа серверов */
+(() => {
+  const bySys = {};
+  data.servers.forEach(r=>{ (bySys[r.extra] ||= []).push({x:r.label, y:Number(r.value)}); });
+  const sysNames = Object.keys(bySys);
+  const datasets = sysNames.map((name,idx)=>({
+    label:name,
+    data: bySys[name].sort((a,b)=>a.x.localeCompare(b.x)),
+    borderColor: COLORS[idx%COLORS.length], backgroundColor:'rgba(37,99,235,.12)',
+    tension:.35, borderWidth:2, fill:false, pointRadius:3, pointHoverRadius:5
+  }));
+  new Chart(document.getElementById('serversChart'),{
+    type:'line',
+    data:{ datasets },
+    options:{ parsing:false, responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom'}},
+      scales:{ x:{ type:'category', grid:{display:false}},
+               y:{ beginAtZero:false, suggestedMin:98.5, suggestedMax:100, ticks:{callback:(v)=> v+'%'}, grid:{color:'#eef2f7'} } }
+    }
+  });
+})();
+
+/* 3) Заявки Service Desk  */
+(() => {
+  const weeks = [...new Set(data.sd.map(r=>r.label))];
+  const cats = [...new Set(data.sd.map(r=>r.extra))]; 
+  const datasets = cats.map((cat,i)=>({
+    label: cat,
+    data: weeks.map(w => Number((data.sd.find(r=>r.label===w && r.extra===cat)||{}).value)||0),
+    backgroundColor: CATCOL[i%CATCOL.length], borderRadius:6, barThickness:18, stack:'s'
+  }));
+  new Chart(document.getElementById('sdChart'),{
+    type:'bar',
+    data:{ labels: weeks, datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom'}},
+      scales:{ x:{ grid:{color:'#eef2f7'}}, y:{ beginAtZero:true, stacked:true, grid:{color:'#eef2f7'} } }
+    }
+  });
+})();
+
+/* 4) Алерты и события */
+(() => {
+  const days = [...new Set(data.alerts.map(r=>r.label))];
+  const sev  = [...new Set(data.alerts.map(r=>r.extra))];
+  const datasets = sev.map((s,i)=>({
+    label: s,
+    data: days.map(d => Number((data.alerts.find(r=>r.label===d && r.extra===s)||{}).value)||0),
+    backgroundColor: CATCOL[(i+5)%CATCOL.length], borderRadius:6, barThickness:18, stack:'s'
+  }));
+  new Chart(document.getElementById('alertsChart'),{
+    type:'bar',
+    data:{ labels: days, datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom'}},
+      scales:{ x:{ grid:{color:'#eef2f7'}}, y:{ beginAtZero:true, stacked:true, grid:{color:'#eef2f7'} } }
+    }
+  });
+})();
+
+/* 5) Утилизация систем */
+(() => {
+  const systems = [...new Set(data.util.map(r=>r.label))];
+  const metrics = [...new Set(data.util.map(r=>r.extra))]; 
+  const datasets = metrics.map((m,i)=>({
+    label: m,
+    data: systems.map(s => Number((data.util.find(r=>r.label===s && r.extra===m)||{}).value)||0),
+    backgroundColor: COLORS[i%COLORS.length], borderRadius:6, barThickness:18
+  }));
+  new Chart(document.getElementById('utilChart'),{
+    type:'bar',
+    data:{ labels: systems, datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom'}},
+      scales:{ x:{ grid:{color:'#eef2f7'}}, y:{ beginAtZero:true, max:100, ticks:{callback:(v)=> v+'%'}, grid:{color:'#eef2f7'} } }
+    }
+  });
+})();
+
+/* появление карточек */
+const io = new IntersectionObserver((entries)=>entries.forEach(e=>{ if(e.isIntersecting) e.target.classList.add('in'); }), {threshold:.1});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+
+document.getElementById('themeBtn').addEventListener('click', ()=>{
+  const cur = document.body.getAttribute('data-theme');
+  const next = cur === 'light' ? 'dark' : 'light';
+  document.body.setAttribute('data-theme', next);
+  document.getElementById('themeBtn').textContent = (next==='dark'?'☀️ Светлая':'🌙 Тёмная') + ' тема';
+});
+
+/* Экспорт PDF в одну страницу */
+async function exportOnePagePDF(){
+  const busy = document.getElementById('busy'); busy.classList.add('show');
+  document.body.classList.add('pdf-onepage');
+  const root = document.getElementById('dashboardRoot');
+  await new Promise(r => setTimeout(r, 30));
+  const canvas = await html2canvas(root, { backgroundColor:'#ffffff', scale:2, useCORS:true, logging:false });
+  const { jsPDF } = window.jspdf; const pdf = new jsPDF({ orientation:'landscape', unit:'mm', format:'a4' });
+  const pageW = pdf.internal.pageSize.getWidth(); const pageH = pdf.internal.pageSize.getHeight();
+  const ratio = canvas.width / canvas.height; let drawW = pageW - 8; let drawH = drawW / ratio;
+  if (drawH > pageH - 8) { drawH = pageH - 8; drawW = drawH * ratio; }
+  const x = (pageW - drawW) / 2; const y = (pageH - drawH) / 2; const img = canvas.toDataURL('image/jpeg', 0.98);
+  pdf.addImage(img, 'JPEG', x, y, drawW, drawH); pdf.save('Dashboard_DEP_v2.pdf');
+  document.body.classList.remove('pdf-onepage'); busy.classList.remove('show');
+}
+
+document.getElementById('btnPdf').addEventListener('click', exportOnePagePDF);
+</script>
+</body>
+</html>
